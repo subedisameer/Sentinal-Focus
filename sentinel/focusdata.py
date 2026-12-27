@@ -101,6 +101,7 @@ def default_settings() -> dict[str, Any]:
         "goalDaily": 240, "goalWeekly": 1200, "showCompleted": False, "sortBy": "manual", "sortDir": "asc",
         "projectNudges": True, "nudgeOffset": 0,
         "blueprintPanel": True, "blueprintPing": True,
+        "sidebarWidth": 300,
     }
 
 
@@ -141,6 +142,8 @@ def sanitize_settings(raw: Any, bg_ids: set[str]) -> dict[str, Any]:
         # fired by the background app (app.py), not this page, since it has to work even when this
         # tab isn't open -- but the on/off choice is a Focus To-Do setting like the others here.
         "blueprintPing": _b(r.get("blueprintPing"), True),
+        # Sidebar (Today/Tomorrow/.../Add Project) width in pixels, dragged via #sideResize.
+        "sidebarWidth": _i(r.get("sidebarWidth"), d["sidebarWidth"], 220, 520),
     }
 
 

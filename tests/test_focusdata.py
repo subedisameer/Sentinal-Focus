@@ -41,6 +41,14 @@ def test_long_break_sound_defaults_to_a_calming_frequency_and_is_sanitized():
     assert s["longBreakSound"] == "none"  # explicitly turning it off is respected
 
 
+def test_sidebar_width_defaults_and_clamps():
+    assert sanitize_settings({}, set())["sidebarWidth"] == 300
+    assert sanitize_settings({"sidebarWidth": 420}, set())["sidebarWidth"] == 420
+    assert sanitize_settings({"sidebarWidth": 10}, set())["sidebarWidth"] == 220  # clamped to the min
+    assert sanitize_settings({"sidebarWidth": 9999}, set())["sidebarWidth"] == 520  # clamped to the max
+    assert sanitize_settings({"sidebarWidth": "not-a-number"}, set())["sidebarWidth"] == 300
+
+
 def _shape(cats):
     # ids are freshly random each time default_blueprint()/sanitize_blueprint() runs, by design
     # (it's seeding a brand-new document) -- compare everything else about the shape instead.
