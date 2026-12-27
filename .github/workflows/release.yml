@@ -1,0 +1,109 @@
+name: Build and release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    env:
+      SENTINEL_PUBLISHER: ${{ vars.SENTINEL_PUBLISHER }}
+      SENTINEL_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Work out the version
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.0-dev" }
+          "SENTINEL_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install the web minifier's own dependencies
+        working-directory: tools/web
+        run: npm ci
+      - name: Minify the shipped web assets
+        run: node tools/web/minify.js sentinel/web
+      - name: Install UPX (compresses the bundled binaries, no behaviour change)
+        run: choco install upx -y --no-progress
+      - name: Build the app
+        run: pyinstaller --noconfirm installer/sentinel.spec
+      - name: Smoke-test the built app
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/SentinelFocus/SentinelFocus.exe" -ArgumentList "--version" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The built app exited with code $($p.ExitCode)" }
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build the installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\sentinel.iss'
+
+      # ---- Code signing (what makes Windows show your name as the verified publisher) ----
+      # Add ONE of these once you have a certificate or signing service. See docs/SIGNING.md.
+      # - name: Sign the installer (Azure Artifact Signing / Trusted Signing)
+      #   uses: azure/trusted-signing-action@v0
+      #   with:
+      #     azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      #     azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      #     azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+      #     endpoint: https://eus.codesigning.azure.net/
+      #     trusted-signing-account-name: ${{ secrets.SIGNING_ACCOUNT }}
+      #     certificate-profile-name: ${{ secrets.SIGNING_PROFILE }}
+      #     files-folder: release
+      #     files-folder-filter: exe
+      #     file-digest: SHA256
+      #     timestamp-rfc3161: http://timestamp.acs.microsoft.com
+      #     timestamp-digest: SHA256
+
+      - name: Zip the portable build and write checksums
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/SentinelFocus" -DestinationPath "release/SentinelFocus-Portable-$env:SENTINEL_VERSION.zip"
+          Get-ChildItem release -File | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Out-File -FilePath "release/SHA256SUMS.txt" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-focus
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: true

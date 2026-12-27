@@ -1,0 +1,9 @@
+{
+  "name": "sentinel-web-build",
+  "private": true,
+  "description": "Minifies sentinel/web/*.html and *.js for the packaged app. Run: npm ci && node minify.js <path-to-web-dir>",
+  "dependencies": {
+    "html-minifier-terser": "^7.2.0",
+    "terser": "^5.31.0"
+  }
+}

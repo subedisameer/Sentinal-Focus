@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+stage/
+dist/
+build/
+release/
+*.spec.bak
+.idea/
+.vscode/
+tools/web/node_modules/
