@@ -17,6 +17,23 @@ def _patch_clean(monkeypatch, calls):
     monkeypatch.setattr(winsys, "unregister_app", lambda: calls.append("unregister_app"))
 
 
+def test_pre_update_stops_others_and_restores_proxy_but_nothing_more(monkeypatch, tmp_path):
+    # install.bat's cleanup step before a fresh install/update. It must do exactly two things, in
+    # this order (killing first is what stops a still-running old copy from re-applying the proxy
+    # a moment later) -- and nothing else from _clean_system()'s heavier reset (no forgotten
+    # protection choice, no removed browser policies/shortcuts/autostart/cert).
+    monkeypatch.setenv("SENTINEL_HOME", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(winsys, "stop_other_instances", lambda: calls.append("stop"))
+    monkeypatch.setattr(winsys, "restore_proxy", lambda **k: calls.append(("restore_proxy", k)))
+    monkeypatch.setattr(main_module, "_remove_browser_policies", lambda: calls.append("browser_policies"))
+    monkeypatch.setattr(main_module, "_forget_protection_choice", lambda: calls.append("forget_choice"))
+
+    assert main_module.main(["--pre-update"]) == 0
+
+    assert calls == ["stop", ("restore_proxy", {"force_off": True})]
+
+
 def test_clean_system_stops_other_instances_before_touching_anything_else(monkeypatch, tmp_path):
     monkeypatch.setenv("SENTINEL_HOME", str(tmp_path))
     calls = []

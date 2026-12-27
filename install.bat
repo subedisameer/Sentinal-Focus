@@ -17,7 +17,11 @@ if errorlevel 1 (
   pause & exit /b 1
 )
 echo  Closing any Sentinel that's already running, so this install actually takes effect...
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'pythonw.exe' -or $_.Name -eq 'python.exe') -and $_.CommandLine -like '*Sentinel.pyw*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>nul
+rem Goes through Sentinel's own --pre-update (not a raw process kill): it stops any other running
+rem copy (either edition, from source or the compiled .exe) AND puts back whatever Windows proxy
+rem setting it had, in that order, so there's no moment where the system is left pointed at a
+rem now-dead local proxy with no internet until the new version gets around to fixing it.
+py %PYV% -m sentinel --pre-update >nul 2>nul
 timeout /t 1 /nobreak >nul
 rem Installed straight into your own Python, with your own trusted python.exe used to run it.
 rem Nothing here creates or runs a second, unsigned copy of python.exe, which is what Windows

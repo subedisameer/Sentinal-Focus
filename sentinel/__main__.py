@@ -80,6 +80,7 @@ def main(argv=None) -> int:
     ap.add_argument("--register", action="store_true", help=argparse.SUPPRESS)  # internal: see install.bat
     ap.add_argument("--uninstall-app", action="store_true", help=argparse.SUPPRESS)  # internal: Settings > Apps, uninstall.bat
     ap.add_argument("--quiet", action="store_true", help=argparse.SUPPRESS)  # suppresses --uninstall-app's dialogs
+    ap.add_argument("--pre-update", action="store_true", help=argparse.SUPPRESS)  # internal: see install.bat
     a = ap.parse_args(argv)
 
     if a.widget:
@@ -101,6 +102,17 @@ def main(argv=None) -> int:
         ok, msg = winsys.create_shortcuts(desktop=True)
         print("Shortcuts created: search for Sentinel in the Start menu." if ok else f"Could not create shortcuts: {msg}")
         return 0 if ok else 1
+    if a.pre_update:
+        # install.bat's first step, before touching anything else: get any already-running copy
+        # (either edition, from source or compiled) fully out of the way -- killed, and with the
+        # Windows proxy it had set put back the way it was -- so the moment it's gone there is no
+        # window where the system is left pointed at a now-dead local proxy and offline. Unlike
+        # --repair, this does NOT forget the user's "protection enabled" choice or remove browser
+        # policies: it's meant to be invisible for a routine update, with the new version picking
+        # the proxy back up itself within its first tick, exactly as it would on any normal start.
+        winsys.stop_other_instances()
+        winsys.restore_proxy(force_off=True)
+        return 0
     if a.repair:
         _remove_browser_policies()
         winsys.restore_proxy(force_off=True)
