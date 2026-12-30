@@ -516,3 +516,31 @@ def health(ca_cer: str, port: int | None) -> dict[str, Any]:
         "firefox": firefox_status(),
         "previous_proxy": original_proxy_summary(),
     }
+
+
+# ------------------------------------------------------------------ Downloads folder (task backup)
+_FOLDERID_DOWNLOADS = "{374DE290-123F-4565-9164-39C4925E467B}"  # a fixed, documented Windows constant, not ours to change
+
+
+def downloads_dir() -> str:
+    """The user's real Downloads folder. Asks Windows for it (SHGetKnownFolderPath) rather than
+    assuming ~\\Downloads, since a user can -- and plenty do, e.g. via OneDrive's "Backup your
+    folders" -- move Downloads somewhere else entirely; writing to the plain default in that case
+    would silently create a second, wrong, never-seen Downloads folder. Falls back to the plain
+    default (and is what non-Windows test runs get) if the lookup fails for any reason."""
+    if IS_WINDOWS:
+        try:
+            class _GUID(ctypes.Structure):
+                _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort), ("Data3", ctypes.c_ushort),
+                            ("Data4", ctypes.c_ubyte * 8)]
+
+            rfid = _GUID()
+            ctypes.windll.ole32.CLSIDFromString(_FOLDERID_DOWNLOADS, ctypes.byref(rfid))
+            path_ptr = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(rfid), 0, 0, ctypes.byref(path_ptr)) == 0 and path_ptr.value:
+                path = path_ptr.value
+                ctypes.windll.ole32.CoTaskMemFree(path_ptr)
+                return path
+        except Exception:
+            pass
+    return os.path.join(os.path.expanduser("~"), "Downloads")

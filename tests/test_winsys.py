@@ -46,3 +46,17 @@ def test_uninstall_app_actions_are_safe_no_ops_off_windows():
     assert winsys.ask_user("Remove it?") is False
     winsys.stop_other_instances()
     winsys.delete_later(["/nonexistent/path"])
+
+
+def test_downloads_dir_falls_back_to_the_plain_default_off_windows(real_downloads_dir):
+    # Off Windows (and in a unit test, always) there's no real known-folder API to ask, so this
+    # must fall back to the plain ~/Downloads rather than raise or return something empty.
+    assert real_downloads_dir() == os.path.join(os.path.expanduser("~"), "Downloads")
+
+
+def test_downloads_dir_survives_the_windows_lookup_itself_throwing(monkeypatch, real_downloads_dir):
+    # Even pretending to be Windows, this environment has no real shell32/ole32 to call -- so the
+    # lookup is expected to raise, and that must be swallowed down to the same safe fallback rather
+    # than crash whatever asked for the Downloads folder.
+    monkeypatch.setattr(winsys, "IS_WINDOWS", True)
+    assert real_downloads_dir() == os.path.join(os.path.expanduser("~"), "Downloads")

@@ -1,8 +1,14 @@
+import json
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sentinel.focusdata import SOUND_IDS, default_blueprint, sanitize_blueprint, sanitize_focus, sanitize_settings
+from sentinel import winsys
+from sentinel.focusdata import (
+    BACKUP_FILENAME, BACKUP_SCHEMA, FocusStore, SOUND_IDS, default_blueprint, sanitize_blueprint,
+    sanitize_focus, sanitize_settings,
+)
 
 NEW_IDS = {"gamma_binaural", "alpha_iso", "theta_iso", "schumann_iso", "eightd"}
 
@@ -114,3 +120,62 @@ def test_project_nudges_default_on_with_a_zero_offset():
     # let a corrupted file crash the page.
     s = sanitize_settings({"nudgeOffset": -5}, set())
     assert s["nudgeOffset"] == 0
+
+
+# ---- Downloads-folder task backup: survives a wiped data folder / a fresh install -------------
+
+def test_saving_writes_a_backup_copy_to_downloads(monkeypatch):
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as downloads:
+        monkeypatch.setattr(winsys, "downloads_dir", lambda: downloads)
+        store = FocusStore(home)
+        doc = store.load()
+        doc["tasks"] = [{"id": "t1", "title": "Pay rent", "due": "", "done": False}]
+        store.save(doc)
+
+        backup_path = os.path.join(downloads, BACKUP_FILENAME)
+        assert os.path.exists(backup_path)
+        with open(backup_path, encoding="utf-8") as f:
+            payload = json.load(f)
+        assert payload["schema"] == BACKUP_SCHEMA
+        assert payload["focus"]["tasks"][0]["title"] == "Pay rent"
+
+
+def test_a_fresh_install_recovers_tasks_from_a_downloads_backup(monkeypatch):
+    with tempfile.TemporaryDirectory() as old_home, tempfile.TemporaryDirectory() as new_home, \
+            tempfile.TemporaryDirectory() as downloads:
+        monkeypatch.setattr(winsys, "downloads_dir", lambda: downloads)
+
+        old_store = FocusStore(old_home)
+        doc = old_store.load()
+        doc["tasks"] = [{"id": "t1", "title": "Renew passport", "due": "", "done": False}]
+        old_store.save(doc)  # writes old_home/focus.json AND the Downloads safety copy
+
+        # Simulate a reinstall: a brand new, empty data folder, same Downloads backup still there.
+        new_store = FocusStore(new_home)
+        restored = new_store.load()
+        assert [t["title"] for t in restored["tasks"]] == ["Renew passport"]
+        assert restored["notifications"][0]["title"] == "Tasks restored"
+        # Adopted as this install's own data from now on, not re-imported forever.
+        assert os.path.exists(os.path.join(new_home, "focus.json"))
+        assert new_store.load()["tasks"][0]["title"] == "Renew passport"
+
+
+def test_no_backup_in_downloads_is_a_silent_no_op(monkeypatch):
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as downloads:
+        monkeypatch.setattr(winsys, "downloads_dir", lambda: downloads)
+        assert FocusStore(home).load()["tasks"] == []
+
+
+def test_a_garbled_or_foreign_downloads_file_is_ignored_not_crashed_on(monkeypatch):
+    with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as downloads:
+        monkeypatch.setattr(winsys, "downloads_dir", lambda: downloads)
+        backup_path = os.path.join(downloads, BACKUP_FILENAME)
+
+        with open(backup_path, "w", encoding="utf-8") as f:
+            f.write("{not even json")
+        assert FocusStore(home).load()["tasks"] == []
+
+        # Some other, unrelated file a user happens to keep under the exact same name.
+        with open(backup_path, "w", encoding="utf-8") as f:
+            json.dump({"hello": "world"}, f)
+        assert FocusStore(home).load()["tasks"] == []

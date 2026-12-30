@@ -10,13 +10,23 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from typing import Any
 
+from . import winsys
 from .config import atomic_write, data_dir
+from .edition import APP_NAME
 
 MAX_DOC = 8 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
+# A safety copy of this document lives in the user's Downloads folder too (see FocusStore), so that
+# reinstalling Sentinel -- or installing it fresh on a machine whose data folder got wiped -- can
+# bring task history back automatically instead of starting empty. "schema" lets a future version
+# tell a genuine backup of its own apart from an unrelated JSON file a user happens to have saved
+# under the same name.
+BACKUP_SCHEMA = "sentinel-focus-backup"
+BACKUP_FILENAME = f"{APP_NAME} Task Backup.json"
 # Keep in step with SOUNDS in web/focus_audio.js (a test checks this).
 SOUND_IDS = [
     "white", "pink", "brown", "rain", "storm", "wind", "windcrickets", "crickets", "ocean", "stream", "bonfire", "frogs",
@@ -294,7 +304,8 @@ class FocusStore:
                 with open(self.path, "r", encoding="utf-8") as f:
                     return sanitize_focus(json.load(f), self.bg_ids())
             except FileNotFoundError:
-                return sanitize_focus({}, self.bg_ids())
+                restored = self._restore_from_backup()
+                return restored if restored is not None else sanitize_focus({}, self.bg_ids())
             except (OSError, ValueError):
                 try:
                     os.replace(self.path, self.path + ".corrupt")
@@ -309,6 +320,59 @@ class FocusStore:
             raise ValueError("That is more data than this section can store. Remove old completed tasks or history.")
         with self._lock:
             atomic_write(self.path, data)
+        self._write_backup(doc)
+        return doc
+
+    # ---- Downloads-folder safety copy (survives a wiped data folder or a fresh install)
+    def _backup_path(self) -> str | None:
+        try:
+            return os.path.join(winsys.downloads_dir(), BACKUP_FILENAME)
+        except Exception:
+            return None
+
+    def _write_backup(self, doc: dict[str, Any]) -> None:
+        """Best-effort only: Downloads being briefly locked by another program, redirected
+        somewhere slow, or simply missing must never be allowed to fail the real save this
+        followed, so every failure here is swallowed rather than raised."""
+        path = self._backup_path()
+        if not path:
+            return
+        try:
+            payload = json.dumps({"schema": BACKUP_SCHEMA, "saved_at": time.time(), "focus": doc}, ensure_ascii=False)
+            atomic_write(path, payload)
+        except OSError:
+            pass
+
+    def _restore_from_backup(self) -> dict[str, Any] | None:
+        """Called only when this install has no focus.json of its own yet -- a brand new install,
+        or one whose data folder was wiped (e.g. by an uninstall that deleted it). Before settling
+        for an empty start, check whether a past install's own safety copy is sitting in Downloads
+        and bring it back in, so reinstalling or upgrading Sentinel doesn't have to mean losing
+        everything logged so far."""
+        path = self._backup_path()
+        if not path:
+            return None
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict) or payload.get("schema") != BACKUP_SCHEMA:
+            return None
+        doc = sanitize_focus(payload.get("focus"), self.bg_ids())
+        doc["notifications"].insert(0, {
+            "id": uuid.uuid4().hex[:12], "ts": int(time.time() * 1000), "read": False,
+            "title": "Tasks restored",
+            "body": "Found a backup of your tasks in Downloads and brought them back.",
+        })
+        doc["notifications"] = doc["notifications"][:200]
+        data = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
+        if len(data.encode("utf-8")) > MAX_DOC:
+            return None  # not a backup of ours we can trust -- start empty rather than risk it
+        try:
+            atomic_write(self.path, data)
+        except OSError:
+            pass
         return doc
 
     # ---- custom backgrounds (the user's own pictures)
