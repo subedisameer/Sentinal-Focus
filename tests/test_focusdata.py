@@ -10,6 +10,26 @@ from sentinel.focusdata import (
     sanitize_focus, sanitize_settings,
 )
 
+
+def test_food_log_keeps_one_entry_per_day_newest_write_wins():
+    doc = sanitize_focus({"foodLog": [
+        {"date": "2026-12-29", "mood": "low", "gut": "bloated", "ate": "rice"},
+        {"date": "2026-12-29", "mood": "okay", "gut": "good", "ate": "khichdi"},  # same day, resaved
+        {"date": "2026-12-30", "mood": "great", "ate": "oats"},
+    ]}, set())
+    assert [e["date"] for e in doc["foodLog"]] == ["2026-12-30", "2026-12-29"]  # newest first
+    assert doc["foodLog"][1] == {"id": doc["foodLog"][1]["id"], "date": "2026-12-29",
+                                  "mood": "okay", "gut": "good", "ate": "khichdi", "notes": ""}
+
+
+def test_food_log_drops_junk_rather_than_crashing():
+    doc = sanitize_focus({"foodLog": [
+        {"date": "not-a-date", "mood": "great"},  # no date -> dropped entirely
+        {"date": "2026-12-30", "mood": "ecstatic", "gut": "fine"},  # not real options -> blanked
+    ]}, set())
+    assert len(doc["foodLog"]) == 1
+    assert doc["foodLog"][0]["mood"] == "" and doc["foodLog"][0]["gut"] == ""
+
 NEW_IDS = {"gamma_binaural", "alpha_iso", "theta_iso", "schumann_iso", "eightd"}
 
 

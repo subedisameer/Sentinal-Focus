@@ -1,2 +1,2 @@
 """Sentinel - a system-wide, browser-independent page restyler and focus tool."""
-__version__ = "2.15"
+__version__ = "2.16"

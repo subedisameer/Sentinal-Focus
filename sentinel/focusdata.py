@@ -37,6 +37,10 @@ ALARMS = ["none", "bell", "chime", "beep", "digital", "dingdong", "marimba"]
 BUILTIN_BACKGROUNDS = ["fern", "shore", "forest", "nightlake", "cream", "white", "dunes", "mist", "snow", "sand", "city", "ocean"]
 SMART_LISTS = ["overdue", "tomorrow", "week", "next7", "high", "medium", "low", "planned", "all", "someday", "events", "completed"]
 REPEATS = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"]
+# Food & Recovery's own daily log (how you felt, what you ate) - a personal, local-only diary used
+# to suggest gentler recipes the day after a rough one. Never a medical record or a diagnosis.
+MOODS = ["great", "okay", "low", "stressed", "tired"]
+GUT_FEELINGS = ["good", "bloated", "burping", "painful", "heavy"]
 _ID = re.compile(r"[^A-Za-z0-9_-]")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -94,6 +98,25 @@ def _dicts(v: Any, cap: int):
     for item in _list(v, cap):
         if isinstance(item, dict):
             yield item
+
+
+def _food_log(v: Any) -> list[dict[str, Any]]:
+    """One entry per calendar day: how you felt and what you ate. Keyed by date -- resaving the
+    same day (the page always edits "today's" entry in place) replaces it rather than piling up
+    duplicates. Returned newest-first, capped well beyond a year of daily use."""
+    by_date: dict[str, dict[str, Any]] = {}
+    for item in _dicts(v, 1200):
+        d = _date(item.get("date"))
+        if not d:
+            continue
+        by_date[d] = {
+            "id": _id(item.get("id")), "date": d,
+            "mood": _enum(item.get("mood"), "", ["", *MOODS]),
+            "gut": _enum(item.get("gut"), "", ["", *GUT_FEELINGS]),
+            "ate": _s(item.get("ate"), 600),
+            "notes": _s(item.get("notes"), 600),
+        }
+    return [by_date[d] for d in sorted(by_date, reverse=True)[:400]]
 
 
 def default_settings() -> dict[str, Any]:
@@ -282,7 +305,8 @@ def sanitize_focus(raw: Any, bg_ids: set[str]) -> dict[str, Any]:
     ach = [a for a in _list(r.get("achieved"), 100) if isinstance(a, str) and re.fullmatch(r"[a-z0-9_]{1,40}", a)]
     return {"version": 1, "profile": {"name": _s(pr.get("name"), 40).strip() or "You"}, "folders": folders, "projects": projects,
             "tasks": tasks, "events": events, "sessions": sessions, "notifications": notes, "forest": forest, "timer": timer,
-            "achieved": ach, "settings": sanitize_settings(r.get("settings"), bg_ids), "blueprint": sanitize_blueprint(r.get("blueprint"))}
+            "achieved": ach, "settings": sanitize_settings(r.get("settings"), bg_ids), "blueprint": sanitize_blueprint(r.get("blueprint")),
+            "foodLog": _food_log(r.get("foodLog"))}
 
 
 class FocusStore:
