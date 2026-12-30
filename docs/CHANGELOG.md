@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.17.2
+- No app changes. v2.17.1's build got past the spec-path bug but then failed one step later: the
+  checksum-writing script in the release pipeline listed the files in `release/` while also writing
+  a new file into that same folder, so it sometimes tried to hash the checksums file while still
+  writing it ("used by another process"). The checksums are now computed fully in memory first,
+  then written once, so the race can't happen. This release exists only to get a real installer out;
+  the actual fixes are the ones listed under 2.17 and 2.17.1 below.
+
 ## 2.17.1
 - Fix: the Windows build (`installer/sentinel.spec`) referenced its own files with paths that
   PyInstaller silently doubled up (e.g. `installer/installer/run_sentinel.py`), so the very first

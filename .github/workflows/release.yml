@@ -82,10 +82,14 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path "dist/SentinelFocus" -DestinationPath "release/SentinelFocus-Portable-$env:SENTINEL_VERSION.zip"
-          Get-ChildItem release -File | ForEach-Object {
+          # Computed fully into memory first, then written in one go: streaming this straight into
+          # Out-File on a path inside the same folder it's listing made Get-ChildItem pick up the
+          # checksums file while it was still being written, failing with "used by another process".
+          $lines = Get-ChildItem release -File | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
-          } | Out-File -FilePath "release/SHA256SUMS.txt" -Encoding ascii
+          }
+          $lines | Out-File -FilePath "release/SHA256SUMS.txt" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: sentinel-focus
