@@ -77,6 +77,7 @@ def test_browser_app_window_closes_any_previous_one_first_and_uses_its_own_profi
     assert any(a.startswith("--user-data-dir=") for a in args)
     assert "--no-first-run" in args
     assert "--no-default-browser-check" in args
+    assert "--disable-sync" in args
 
 
 def test_blueprint_ping_due_fires_once_per_day_from_10pm():

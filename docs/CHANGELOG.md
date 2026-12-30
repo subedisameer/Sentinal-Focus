@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.17.1
+- Fix: the Windows build (`installer/sentinel.spec`) referenced its own files with paths that
+  PyInstaller silently doubled up (e.g. `installer/installer/run_sentinel.py`), so the very first
+  real release built from this repository failed before it could produce an installer. All paths in
+  the spec are now anchored to the repository root instead, and the fix was verified with a real
+  local build before being pushed.
+- Fix: the dashboard window no longer offers to sign you into your Microsoft/Google account or sync
+  your real browsing data into it (`--disable-sync`) - that offer could appear even in the window's
+  own isolated profile, because it's driven by the Windows-level signed-in account rather than
+  anything stored in that profile. This can't guarantee every Edge-authored popup is suppressed, but
+  it stops the sync/account-linking one, which is what made this window look like a browser instead
+  of Sentinel's own app.
+
+## 2.17
+- Fix: the dashboard window now opens in its own dedicated browser profile, separate from your
+  regular Edge/Chrome - it no longer shares a process pool with (and so can't be disturbed by) your
+  own browsing, and it's reliably identifiable as Sentinel's. Opening the dashboard also now asks
+  any previous dashboard window still running to close first, so repeated opens never silently
+  stack up extra browser processes. This targets the kind of stuck, invisible-cursor, un-closable
+  window one of these could turn into (most likely Windows itself leaving a "ghost" of a crashed or
+  hung window behind) - it reduces real contributing causes, but a Windows-level compositor glitch
+  like that can in principle still happen to any app's window; if it ever does again, restarting
+  Windows Explorer from Task Manager is the quick fix (a full restart always works too).
+- Fix: Sentinel's own proxy watchdog now recognizes and cleans up a stale proxy entry left behind
+  by a previous run that got killed non-gracefully (Task Manager, a crash, power loss) and later
+  restarted on a different port - previously this sat broken until `repair.bat` was run by hand.
+
+## 2.16
+- New: Focus To-Do has a "Food & Recovery" section in the sidebar - your own meal schedule, a
+  Kathmandu winter pantry guide, and 10 easy, gut-friendly recipes, plus a one-line daily log of
+  mood, gut feeling and what you ate. When yesterday's gut feeling was logged as rough, the recipe
+  list automatically leads with the gentlest options. Everything here stays on your own computer;
+  nothing is sent anywhere, and it's a personal reference, not medical advice.
+
 ## 1.1.0
 - New: Focus To-Do section — tasks, projects, folders, a Pomodoro/stopwatch timer with full-screen focus mode,
   22 generated ambient sounds, 6 alarm sounds, an events timeline, a growing forest, achievements, a focus-time

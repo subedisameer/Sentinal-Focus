@@ -83,7 +83,13 @@ def _browser_app_window(url: str) -> None:
       This also makes its process reliably identifiable, which the next point depends on.
     - Before opening a new one, ask any previous dashboard window we (or the floating widget, which
       calls this independently) already launched to close first, so repeatedly opening the
-      dashboard never silently piles up extra browser processes next to ones still running."""
+      dashboard never silently piles up extra browser processes next to ones still running.
+    - --disable-sync, so this window's underlying browser process never offers to sign the user into
+      their Microsoft/Google account or sync their real browsing data -- that offer can otherwise
+      appear here even in a fresh, isolated profile, because it's driven by the Windows-level signed-in
+      account, not by anything stored in this profile folder. This can't guarantee every Edge-authored
+      popup is suppressed (Edge adds new ones over time), but it addresses the sync/account-linking
+      ones, which are what make this window look and feel like a browser instead of this app."""
     if winsys.IS_WINDOWS:
         winsys.close_previous_dashboard_window()
         candidates = []
@@ -98,7 +104,7 @@ def _browser_app_window(url: str) -> None:
                 try:
                     proc = subprocess.Popen(
                         [exe, f"--app={url}", "--window-size=1180,820", f"--user-data-dir={profile_dir}",
-                         "--no-first-run", "--no-default-browser-check"],
+                         "--no-first-run", "--no-default-browser-check", "--disable-sync"],
                         creationflags=0x08000000)
                     winsys.remember_dashboard_pid(proc.pid)
                     return
