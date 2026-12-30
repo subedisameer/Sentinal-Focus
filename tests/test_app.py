@@ -37,6 +37,48 @@ def test_widget_launch_command_differs_for_a_frozen_exe_vs_running_from_source()
     assert app_module.widget_launch_command("SentinelGuard.exe", frozen=True) == ["SentinelGuard.exe", "--widget"]
 
 
+def test_browser_app_window_closes_any_previous_one_first_and_uses_its_own_profile(monkeypatch, tmp_path):
+    # Real incident this guards against: a dashboard window got stuck (invisible cursor, unclosable,
+    # not even in Task Manager). A dedicated --user-data-dir keeps this window's process from
+    # sharing a pool with the user's own browsing Edge/Chrome, and closing any previous one we
+    # launched before opening a new one stops repeated opens from silently piling up stale processes.
+    monkeypatch.setenv("SENTINEL_HOME", str(tmp_path))
+    monkeypatch.setattr(app_module.winsys, "IS_WINDOWS", True)
+    monkeypatch.setenv("PROGRAMFILES", "C:\\Program Files")
+    monkeypatch.delenv("PROGRAMFILES(X86)", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    edge_path = os.path.join("C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe")
+    monkeypatch.setattr(app_module.os.path, "exists", lambda p: p == edge_path)
+
+    calls = []
+    monkeypatch.setattr(app_module.winsys, "close_previous_dashboard_window", lambda: calls.append("close_previous"))
+    monkeypatch.setattr(app_module.winsys, "remember_dashboard_pid", lambda pid: calls.append(("remember", pid)))
+
+    class FakeProc:
+        pid = 777
+
+    popen_args = []
+
+    def fake_popen(args, **kw):
+        popen_args.append(args)
+        calls.append("popen")
+        return FakeProc()
+
+    monkeypatch.setattr(app_module.subprocess, "Popen", fake_popen)
+
+    app_module._browser_app_window("http://127.0.0.1:8878/focus?t=abc")
+
+    # Closes any previous window before launching a new one, not after.
+    assert calls == ["close_previous", "popen", ("remember", 777)]
+
+    args = popen_args[0]
+    assert args[0] == edge_path
+    assert args[1] == "--app=http://127.0.0.1:8878/focus?t=abc"
+    assert any(a.startswith("--user-data-dir=") for a in args)
+    assert "--no-first-run" in args
+    assert "--no-default-browser-check" in args
+
+
 def test_blueprint_ping_due_fires_once_per_day_from_10pm():
     before_10 = datetime(2026, 12, 26, 21, 59)
     at_10 = datetime(2026, 12, 26, 22, 0)
@@ -105,6 +147,29 @@ def test_proxy_off_at_startup_with_protection_wanted_is_set_once(monkeypatch):
         assert set_calls == [a.engine.port]
         assert a.rt.config()["system"]["protection_enabled"] is True
         assert notes == []
+
+
+def test_a_stale_proxy_on_a_different_port_is_healed_even_though_its_not_our_current_port(monkeypatch):
+    # A previous instance got killed non-gracefully (Task Manager, crash, power loss) while
+    # protection was on, then this instance started up on a *different* port. The registry proxy
+    # is still pointing at that old, now-dead port -- not our current one -- but apply_system()
+    # must still recognize it as ours to heal when protection is off, the same way restore_proxy()
+    # itself already would.
+    with tempfile.TemporaryDirectory() as d:
+        a, notes = _make_app(d, monkeypatch)
+        cfg = a.rt.config()
+        cfg["system"]["protection_enabled"] = False  # protection off -> cleanup branch, not set branch
+        a.rt.update_config(cfg)
+
+        restore_calls = []
+        monkeypatch.setattr(app_module.winsys, "restore_proxy", lambda *_a, **_k: restore_calls.append(1))
+        monkeypatch.setattr(app_module.winsys, "set_proxy", lambda port: (_ for _ in ()).throw(AssertionError("should not set")))
+        # Exact-port check says "not ours" (different port); broad (no-port) check says "ours".
+        monkeypatch.setattr(app_module.winsys, "proxy_is_ours", lambda port=None: port is None)
+
+        a.apply_system()
+
+        assert restore_calls == [1]
 
 
 def test_check_blueprint_ping_fires_once_a_day_and_respects_the_focus_toggle(monkeypatch):

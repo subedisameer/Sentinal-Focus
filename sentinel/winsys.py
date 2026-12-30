@@ -518,6 +518,88 @@ def health(ca_cer: str, port: int | None) -> dict[str, Any]:
     }
 
 
+# ------------------------------------------------------------------ dashboard window (don't pile up stale ones)
+_DASHBOARD_PID_FILE = "dashboard_proc.json"
+_STILL_ACTIVE = 259  # Windows' own GetExitCodeProcess sentinel for "hasn't exited yet"
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def _dashboard_pid_path() -> str:
+    return os.path.join(data_dir(), _DASHBOARD_PID_FILE)
+
+
+def remember_dashboard_pid(pid: int) -> None:
+    """Records the PID of the browser process just launched for the dashboard window, so the next
+    time anything opens the dashboard (this process, a relaunched second instance, or the separate
+    floating-widget process -- all three call _browser_app_window independently) can find this one
+    and ask it to close first, rather than silently piling up another independent browser process
+    next to one that's still running. Best-effort: a write failure just means the next launch won't
+    know about this one, same as today."""
+    try:
+        atomic_write(_dashboard_pid_path(), json.dumps({"pid": pid}))
+    except OSError:
+        pass
+
+
+def _pid_is_running(pid: int) -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        handle = ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False  # no such process (already exited, or never existed)
+        try:
+            code = ctypes.c_ulong()
+            ok = ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return bool(ok) and code.value == _STILL_ACTIVE
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def close_window_by_pid(pid: int) -> bool:
+    """Politely asks every visible top-level window owned by this process to close (WM_CLOSE -- the
+    same message its own titlebar X sends), rather than killing the process outright. Returns
+    whether any such window was found. Best-effort: any failure here is swallowed, same spirit as
+    the rest of this module's Windows-integration helpers."""
+    if not IS_WINDOWS:
+        return False
+    found: list[int] = []
+    try:
+        user32 = ctypes.windll.user32
+        wndenumproc = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _enum(hwnd: int, _lparam: int) -> int:
+            owner_pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+            if owner_pid.value == pid and user32.IsWindowVisible(hwnd):
+                found.append(hwnd)
+            return 1  # keep enumerating
+
+        user32.EnumWindows(wndenumproc(_enum), 0)
+        for hwnd in found:
+            user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+    except Exception:
+        return False
+    return bool(found)
+
+
+def close_previous_dashboard_window() -> None:
+    """Called right before opening a fresh dashboard window: if the last one we (or another Sentinel
+    process) launched is still running, ask it to close first. Silently does nothing if there's no
+    record of one, or it already exited on its own -- the common case."""
+    if not IS_WINDOWS:
+        return
+    try:
+        with open(_dashboard_pid_path(), "r", encoding="utf-8") as f:
+            pid = int(json.load(f)["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if _pid_is_running(pid):
+        close_window_by_pid(pid)
+
+
 # ------------------------------------------------------------------ Downloads folder (task backup)
 _FOLDERID_DOWNLOADS = "{374DE290-123F-4565-9164-39C4925E467B}"  # a fixed, documented Windows constant, not ours to change
 

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 
@@ -60,3 +61,60 @@ def test_downloads_dir_survives_the_windows_lookup_itself_throwing(monkeypatch, 
     # than crash whatever asked for the Downloads folder.
     monkeypatch.setattr(winsys, "IS_WINDOWS", True)
     assert real_downloads_dir() == os.path.join(os.path.expanduser("~"), "Downloads")
+
+
+def test_dashboard_window_tracking_is_a_safe_no_op_off_windows():
+    # pid_is_running and close_window_by_pid are Windows-only (ctypes.windll doesn't exist
+    # elsewhere); every entry point must still be harmless to call off Windows.
+    assert winsys._pid_is_running(12345) is False
+    assert winsys.close_window_by_pid(12345) is False
+    winsys.close_previous_dashboard_window()  # must not raise
+
+
+def test_dashboard_window_helpers_survive_the_real_windows_calls_throwing(monkeypatch):
+    # Even pretending to be Windows, this environment has no real kernel32/user32 to call -- so the
+    # calls are expected to raise, and that must be swallowed down to a safe False rather than crash
+    # whatever asked (same resilience convention as downloads_dir's own Windows lookup).
+    monkeypatch.setattr(winsys, "IS_WINDOWS", True)
+    assert winsys._pid_is_running(12345) is False
+    assert winsys.close_window_by_pid(12345) is False
+
+
+def test_remember_and_close_previous_dashboard_window(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_HOME", str(tmp_path))
+    monkeypatch.setattr(winsys, "IS_WINDOWS", True)
+
+    # Nothing recorded yet -> nothing to do, no crash.
+    winsys.close_previous_dashboard_window()
+
+    winsys.remember_dashboard_pid(4242)
+    with open(os.path.join(str(tmp_path), winsys._DASHBOARD_PID_FILE), encoding="utf-8") as f:
+        assert json.load(f) == {"pid": 4242}
+
+    # Recorded PID is still running -> ask it (specifically) to close.
+    close_calls = []
+    monkeypatch.setattr(winsys, "_pid_is_running", lambda pid: pid == 4242)
+    monkeypatch.setattr(winsys, "close_window_by_pid", lambda pid: close_calls.append(pid))
+    winsys.close_previous_dashboard_window()
+    assert close_calls == [4242]
+
+    # Recorded PID has already exited on its own -> nothing to close, no call made.
+    close_calls.clear()
+    monkeypatch.setattr(winsys, "_pid_is_running", lambda pid: False)
+    winsys.close_previous_dashboard_window()
+    assert close_calls == []
+
+
+def test_close_previous_dashboard_window_ignores_a_garbled_or_missing_record(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_HOME", str(tmp_path))
+    monkeypatch.setattr(winsys, "IS_WINDOWS", True)
+    close_calls = []
+    monkeypatch.setattr(winsys, "close_window_by_pid", lambda pid: close_calls.append(pid))
+
+    winsys.close_previous_dashboard_window()  # file doesn't exist at all
+    assert close_calls == []
+
+    with open(os.path.join(str(tmp_path), winsys._DASHBOARD_PID_FILE), "w", encoding="utf-8") as f:
+        f.write("{not json")
+    winsys.close_previous_dashboard_window()  # corrupt file
+    assert close_calls == []

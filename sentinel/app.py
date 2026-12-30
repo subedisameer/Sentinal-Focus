@@ -73,18 +73,34 @@ def _autoopen_marker_fires_today(home: str) -> bool:
 
 
 def _browser_app_window(url: str) -> None:
-    """Open the dashboard in a chromeless app window (Edge/Chrome), falling back to the default browser."""
+    """Open the dashboard in a chromeless app window (Edge/Chrome), falling back to the default
+    browser. Two things kept in mind from a real incident where this window got stuck (invisible
+    cursor, un-closable, no trace in Task Manager -- almost certainly Windows' own DWM leaving a
+    "ghost" of a window behind after its process died or hung, which no app can fully prevent):
+    - A dedicated profile folder (--user-data-dir), separate from the user's own browsing profile,
+      so this window's process never shares a process pool with -- and so never gets disturbed by --
+      whatever the user's regular Edge/Chrome is doing (an update, a relaunch, a crash elsewhere).
+      This also makes its process reliably identifiable, which the next point depends on.
+    - Before opening a new one, ask any previous dashboard window we (or the floating widget, which
+      calls this independently) already launched to close first, so repeatedly opening the
+      dashboard never silently piles up extra browser processes next to ones still running."""
     if winsys.IS_WINDOWS:
+        winsys.close_previous_dashboard_window()
         candidates = []
         for env in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
             base = os.environ.get(env)
             if base:
                 candidates += [os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
                                os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")]
+        profile_dir = os.path.join(data_dir(), "dashboard-profile")
         for exe in candidates:
             if os.path.exists(exe):
                 try:
-                    subprocess.Popen([exe, f"--app={url}", "--window-size=1180,820"], creationflags=0x08000000)
+                    proc = subprocess.Popen(
+                        [exe, f"--app={url}", "--window-size=1180,820", f"--user-data-dir={profile_dir}",
+                         "--no-first-run", "--no-default-browser-check"],
+                        creationflags=0x08000000)
+                    winsys.remember_dashboard_pid(proc.pid)
                     return
                 except OSError:
                     continue
@@ -128,7 +144,15 @@ class App:
             if want and not ours_now:
                 winsys.set_proxy(self.engine.port)
                 ours_now = winsys.proxy_is_ours(self.engine.port)
-            elif not want and winsys.proxy_is_ours(self.engine.port):
+            elif not want and winsys.proxy_is_ours():
+                # Broad check here (any 127.0.0.1:* proxy, not just our current port) rather than
+                # winsys.proxy_is_ours(self.engine.port): a previous instance that got killed
+                # non-gracefully (Task Manager, crash, power loss) while protection was on, followed
+                # by a restart on a *different* port, would otherwise leave a stale proxy entry this
+                # loop could never recognize as ours to heal -- it would just sit broken until the
+                # user ran repair.bat. restore_proxy() already uses this same broad check internally
+                # (it's what the graceful-shutdown and repair.bat paths rely on), so this just makes
+                # the live watch loop as capable of self-healing as those already are.
                 winsys.restore_proxy()
                 ours_now = False
             self._proxy_was_ours = bool(want and ours_now)
