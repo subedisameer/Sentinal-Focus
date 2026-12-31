@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.18
+- New: **Reset Sound**, from the tray menu. Loop one short audio clip of your own choosing (for a
+  break between tasks, say). This is a real audio file rather than a generated sound, so you supply
+  it yourself from your own computer through a new page (tray icon → Reset Sound...) - it is never
+  bundled with Sentinel and never leaves your machine. It asks before every single repeat rather than
+  looping on its own, so it never runs unattended.
+
 ## 2.17.2
 - No app changes. v2.17.1's build got past the spec-path bug but then failed one step later: the
   checksum-writing script in the release pipeline listed the files in `release/` while also writing

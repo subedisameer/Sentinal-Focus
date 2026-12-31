@@ -1,12 +1,14 @@
 import os
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sentinel import winsys
-from sentinel.dashboard import Api, Gated, _favicon_bytes
+from sentinel.dashboard import Api, Dashboard, Gated, _favicon_bytes
 from sentinel.tray import make_icon
 from sentinel.matcher import sensitive_path
 from sentinel.runtime import Runtime
@@ -180,3 +182,68 @@ def test_favicon_is_a_real_png_matching_the_tray_icon():
     reference = make_icon(size=icon.size[0])
     assert icon.size == reference.size
     assert icon.tobytes() == reference.convert(icon.mode).tobytes()
+
+
+def _data_url(raw: bytes, mime: str) -> str:
+    import base64
+    return f"data:{mime};base64,{base64.b64encode(raw).decode()}"
+
+
+def test_reset_sound_set_and_clear_through_the_api():
+    with tempfile.TemporaryDirectory() as d:
+        rt, api = make(d)
+        assert api.focus_get({})["resetSound"] is None
+
+        out = api.reset_sound_set({"data": _data_url(b"clip bytes", "audio/mpeg"), "mime": "audio/mpeg"})
+        assert out == {"resetSound": {"ext": "mp3"}}
+        assert api.focus_get({})["resetSound"] == {"ext": "mp3", "bytes": len(b"clip bytes")}
+
+        out = api.reset_sound_clear({})
+        assert out == {"resetSound": None}
+        assert api.focus_get({})["resetSound"] is None
+
+
+def test_reset_sound_set_rejects_bad_input_without_touching_existing_state():
+    with tempfile.TemporaryDirectory() as d:
+        rt, api = make(d)
+        with pytest.raises(ValueError):
+            api.reset_sound_set({"data": "not-a-data-url", "mime": "audio/mpeg"})
+        with pytest.raises(ValueError):
+            api.reset_sound_set({"data": _data_url(b"x", "audio/mpeg")})  # no mime field
+        with pytest.raises(ValueError):
+            api.reset_sound_set({"data": _data_url(b"x", "video/mp4"), "mime": "video/mp4"})
+        assert api.focus_get({})["resetSound"] is None
+
+
+def test_reset_page_and_sound_file_are_served_over_real_http():
+    with tempfile.TemporaryDirectory() as d:
+        rt = Runtime(d)
+        dash = Dashboard(rt, "ca.cer", port=0)
+        dash.start()
+        try:
+            base = f"http://127.0.0.1:{rt.dashboard_port}"
+            tok = rt.session_token
+
+            # Wrong or missing token: refused, same as /focus.
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(f"{base}/reset")
+            assert exc.value.code == 403
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(f"{base}/reset-sound-file")
+            assert exc.value.code == 403
+
+            # No sound set yet: the page loads, but the file route 404s.
+            page = urllib.request.urlopen(f"{base}/reset?t={tok}").read().decode()
+            assert "__TOKEN__" not in page and "__NONCE__" not in page and "__APPNAME__" not in page
+            assert "Reset Sound" in page
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(f"{base}/reset-sound-file?t={tok}")
+            assert exc.value.code == 404
+
+            # Set one through the Api (as the page's own upload would), then fetch it back.
+            dash.api.reset_sound_set({"data": _data_url(b"clip bytes", "audio/mpeg"), "mime": "audio/mpeg"})
+            resp = urllib.request.urlopen(f"{base}/reset-sound-file?t={tok}")
+            assert resp.read() == b"clip bytes"
+            assert resp.headers.get("Content-Type") == "audio/mpeg"
+        finally:
+            dash.stop()

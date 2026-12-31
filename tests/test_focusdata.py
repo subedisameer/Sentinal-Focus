@@ -199,3 +199,42 @@ def test_a_garbled_or_foreign_downloads_file_is_ignored_not_crashed_on(monkeypat
         with open(backup_path, "w", encoding="utf-8") as f:
             json.dump({"hello": "world"}, f)
         assert FocusStore(home).load()["tasks"] == []
+
+
+def test_reset_sound_round_trips_and_a_new_upload_replaces_the_old_one():
+    with tempfile.TemporaryDirectory() as home:
+        store = FocusStore(home)
+        assert store.reset_sound_info() is None
+        assert store.reset_sound_bytes() is None
+
+        info = store.set_reset_sound(b"fake mp3 bytes", "audio/mpeg")
+        assert info == {"ext": "mp3"}
+        assert store.reset_sound_info() == {"ext": "mp3", "bytes": len(b"fake mp3 bytes")}
+        data, mime = store.reset_sound_bytes()
+        assert data == b"fake mp3 bytes" and mime == "audio/mpeg"
+
+        # Uploading a different format replaces it -- there is only ever one, and the old
+        # extension's file does not linger on disk next to the new one.
+        store.set_reset_sound(b"fake wav bytes", "audio/wav")
+        assert store.reset_sound_info()["ext"] == "wav"
+        assert sorted(os.listdir(store.sounddir)) == ["reset.wav"]
+
+        store.remove_reset_sound()
+        assert store.reset_sound_info() is None
+        assert store.reset_sound_bytes() is None
+        store.remove_reset_sound()  # removing twice is a no-op, not an error
+
+
+def test_reset_sound_rejects_bad_type_empty_or_oversized_files():
+    import pytest
+    from sentinel.focusdata import MAX_SOUND
+
+    with tempfile.TemporaryDirectory() as home:
+        store = FocusStore(home)
+        with pytest.raises(ValueError):
+            store.set_reset_sound(b"not audio", "text/plain")
+        with pytest.raises(ValueError):
+            store.set_reset_sound(b"", "audio/mpeg")
+        with pytest.raises(ValueError):
+            store.set_reset_sound(b"x" * (MAX_SOUND + 1), "audio/mpeg")
+        assert store.reset_sound_info() is None  # none of the above left anything behind

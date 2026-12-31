@@ -61,6 +61,8 @@ class Api:
             ("POST", "/api/focus"): self.focus_save,
             ("POST", "/api/focus/bg"): self.focus_bg_add,
             ("POST", "/api/focus/bg/delete"): self.focus_bg_delete,
+            ("POST", "/api/focus/reset-sound"): self.reset_sound_set,
+            ("POST", "/api/focus/reset-sound/delete"): self.reset_sound_clear,
         }
 
     def _health(self) -> dict:
@@ -129,7 +131,7 @@ class Api:
 
     # -- Focus To-Do section
     def focus_get(self, _b: dict) -> dict:
-        return {"doc": self.focus.load(), "backgrounds": sorted(self.focus.bg_ids())}
+        return {"doc": self.focus.load(), "backgrounds": sorted(self.focus.bg_ids()), "resetSound": self.focus.reset_sound_info()}
 
     def focus_save(self, b: dict) -> dict:
         if not isinstance(b.get("doc"), dict):
@@ -150,6 +152,23 @@ class Api:
     def focus_bg_delete(self, b: dict) -> dict:
         self.focus.remove_background(str(b.get("id", "")))
         return {"backgrounds": sorted(self.focus.bg_ids())}
+
+    def reset_sound_set(self, b: dict) -> dict:
+        data = b.get("data")
+        mime = b.get("mime")
+        if not isinstance(data, str) or "," not in data:
+            raise ValueError("No audio file received.")
+        if not isinstance(mime, str):
+            raise ValueError("Missing audio type.")
+        try:
+            raw = base64.b64decode(data.split(",", 1)[1], validate=False)
+        except Exception as exc:
+            raise ValueError("Could not read that file.") from exc
+        return {"resetSound": self.focus.set_reset_sound(raw, mime)}
+
+    def reset_sound_clear(self, _b: dict) -> dict:
+        self.focus.remove_reset_sound()
+        return {"resetSound": None}
 
     def notify(self, b: dict) -> dict:
         title = str(b.get("title", "")).strip()[:200]
@@ -241,6 +260,8 @@ def make_handler(rt: Runtime, api: Api) -> type[BaseHTTPRequestHandler]:
         page_template = f.read()
     with open(os.path.join(WEB, "focus.html"), "r", encoding="utf-8") as f:
         focus_template = f.read()
+    with open(os.path.join(WEB, "reset.html"), "r", encoding="utf-8") as f:
+        reset_template = f.read()
     with open(os.path.join(WEB, "focus_audio.js"), "rb") as f:
         audio_js = f.read()
     favicon = _favicon_bytes()
@@ -322,6 +343,23 @@ def make_handler(rt: Runtime, api: Api) -> type[BaseHTTPRequestHandler]:
                 if data is None:
                     return self._send(404, b"Not found", "text/plain")
                 return self._send(200, data, "image/jpeg")
+            if u.path == "/reset":
+                if not self._token_ok((qs.get("t") or [None])[0]):
+                    return self._send(403, b"Open Sentinel from its tray icon to get a valid link.", "text/plain")
+                nonce = secrets.token_urlsafe(16)
+                body = (reset_template.replace("__NONCE__", nonce).replace("__TOKEN__", rt.session_token)
+                        .replace("__APPNAME__", html.escape(APP_NAME)))
+                csp = (f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'self' 'nonce-{nonce}'; "
+                       "media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                return self._send(200, body.encode(), "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+            if u.path == "/reset-sound-file":
+                if not self._token_ok((qs.get("t") or [None])[0]):
+                    return self._send(403, b"Forbidden", "text/plain")
+                got = api.focus.reset_sound_bytes()
+                if got is None:
+                    return self._send(404, b"No reset sound set.", "text/plain")
+                data, mime = got
+                return self._send(200, data, mime, {"Accept-Ranges": "none"})
             if u.path in ("/api/state", "/api/focus"):
                return self._api("GET", u.path, {})
             self._send(404, b"Not found", "text/plain")
@@ -388,6 +426,6 @@ class Dashboard:
         self.httpd.server_close()
 
     def url(self, fragment: str = "") -> str:
-        if fragment == "focus":  # the Focus To-Do section is its own page
-            return f"http://127.0.0.1:{self.rt.dashboard_port}/focus?t={self.rt.session_token}"
+        if fragment in ("focus", "reset"):  # these sections are their own pages
+            return f"http://127.0.0.1:{self.rt.dashboard_port}/{fragment}?t={self.rt.session_token}"
         return f"http://127.0.0.1:{self.rt.dashboard_port}/?t={self.rt.session_token}" + (f"#{fragment}" if fragment else "")

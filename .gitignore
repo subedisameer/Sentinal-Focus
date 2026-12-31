@@ -10,3 +10,4 @@ release/
 .idea/
 .vscode/
 tools/web/node_modules/
+node_modules/

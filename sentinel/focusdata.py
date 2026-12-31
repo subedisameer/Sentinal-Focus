@@ -20,6 +20,16 @@ from .edition import APP_NAME
 
 MAX_DOC = 8 * 1024 * 1024
 MAX_IMAGE = 8 * 1024 * 1024
+MAX_SOUND = 20 * 1024 * 1024
+# The one custom "Reset Sound" clip the user supplies themselves (see dashboard.py's /reset page).
+# Sentinel never ships or bundles any audio file of its own here -- every built-in sound in
+# web/focus_audio.js is generated in the browser, not a shipped recording -- precisely so a file
+# like this (someone else's clip, of unclear rights) only ever exists on the user's own machine,
+# never in this repository or in a release build.
+RESET_SOUND_MIME_EXT = {
+    "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/wav": "wav", "audio/x-wav": "wav",
+    "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac",
+}
 # A safety copy of this document lives in the user's Downloads folder too (see FocusStore), so that
 # reinstalling Sentinel -- or installing it fresh on a machine whose data folder got wiped -- can
 # bring task history back automatically instead of starting empty. "schema" lets a future version
@@ -314,6 +324,7 @@ class FocusStore:
         self.home = home or data_dir()
         self.path = os.path.join(self.home, "focus.json")
         self.bgdir = os.path.join(self.home, "focus_bg")
+        self.sounddir = os.path.join(self.home, "custom_sounds")
         self._lock = threading.RLock()
 
     def bg_ids(self) -> set[str]:
@@ -437,5 +448,62 @@ class FocusStore:
         try:
             with open(os.path.join(self.bgdir, bid + ".jpg"), "rb") as f:
                 return f.read()
+        except OSError:
+            return None
+
+    # ---- the "Reset Sound" clip (one user-supplied audio file, kept only on this machine)
+    def _reset_sound_path(self) -> str | None:
+        """The one reset.<ext> file on disk, if any. There is ever at most one -- a fresh upload
+        replaces whatever was there before, including under a different extension."""
+        try:
+            for name in os.listdir(self.sounddir):
+                stem, dot, ext = name.rpartition(".")
+                if stem == "reset" and ext in RESET_SOUND_MIME_EXT.values():
+                    return os.path.join(self.sounddir, name)
+        except OSError:
+            pass
+        return None
+
+    def set_reset_sound(self, raw: bytes, mime: str) -> dict:
+        ext = RESET_SOUND_MIME_EXT.get((mime or "").split(";")[0].strip().lower())
+        if ext is None:
+            raise ValueError("Choose an MP3, WAV, OGG, M4A or AAC audio file.")
+        if not raw:
+            raise ValueError("That file is empty.")
+        if len(raw) > MAX_SOUND:
+            raise ValueError("Choose an audio clip under 20 MB.")
+        self.remove_reset_sound()
+        os.makedirs(self.sounddir, exist_ok=True)
+        atomic_write(os.path.join(self.sounddir, f"reset.{ext}"), raw)
+        return {"ext": ext}
+
+    def remove_reset_sound(self) -> None:
+        path = self._reset_sound_path()
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def reset_sound_info(self) -> dict | None:
+        path = self._reset_sound_path()
+        if path is None:
+            return None
+        ext = path.rpartition(".")[2]
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        return {"ext": ext, "bytes": size}
+
+    def reset_sound_bytes(self) -> tuple[bytes, str] | None:
+        path = self._reset_sound_path()
+        if path is None:
+            return None
+        ext = path.rpartition(".")[2]
+        mime = next((m for m, e in RESET_SOUND_MIME_EXT.items() if e == ext), "application/octet-stream")
+        try:
+            with open(path, "rb") as f:
+                return f.read(), mime
         except OSError:
             return None

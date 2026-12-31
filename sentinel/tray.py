@@ -103,6 +103,7 @@ class Tray:
             pystray.MenuItem(lambda item: self._status()[0], None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Focus To-Do", lambda *_: on_open("focus")),
+            pystray.MenuItem("Reset Sound\u2026", lambda *_: on_open("reset")),
             pystray.MenuItem("Pause\u2026", lambda *_: on_open("pause")),
             pystray.MenuItem("Run at startup", lambda *_: set_autostart(not get_autostart()), checked=lambda item: get_autostart()),
             pystray.MenuItem("Repair network settings", lambda *_: on_repair()),

@@ -36,6 +36,9 @@ what it does before you trust it with your traffic.
     work on any speaker, and a rotating "8D audio" effect — generated tones, not a copy of any song
   - A day timeline for events, a growing forest tied to your focus time, achievements, a personal focus-time ranking, a Report
     page with charts, and 12 generated backgrounds plus your own uploaded pictures
+- **Reset Sound** (tray menu) — loop one short audio clip of your own choosing, e.g. for a quick break between tasks. Unlike the
+  generated sounds above, this is a real audio file, so you supply it yourself from your own computer; it is never bundled with
+  Sentinel, never leaves your machine, and asks before every single repeat rather than looping unattended.
 - **Cooling-off pause** before pausing, turning off or quitting, so a passing impulse does not undo your setup.
 - Dark and light themes with accent colours, settings backup, starts with Windows, tray icon, Start-menu entry you can pin.
 
