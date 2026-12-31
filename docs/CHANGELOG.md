@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.19
+- Curated the Ambient Sound list: fewer, more natural-sounding options instead of a long menu.
+  Removed the five generated "focus frequency" tracks (binaural/isochronic tones, 8D rotating
+  audio) along with Thunderstorm, Wind, Wind With Crickets, Bonfire, Frogs At Night, Library,
+  Class Room and Wilderness. Added **Waterfall** (a continuous broadband roar, distinct from the
+  gentler Stream) and **Lo-fi Study Loop** (a simple original procedural chord loop with a soft
+  vinyl-crackle texture, built the same way every other sound here is - not a recording of, or
+  modelled on, any real song). Rain also got a quieter low rumble layer and a slow gain "breathing"
+  wobble so it sounds less flat. The quick-mix presets were updated to match (two retired presets
+  that leaned on Bonfire/Wind are now "Waterfall calm" and "Lo-fi study"), and the long-break sound
+  now defaults to Rain instead of a generated tone.
+
 ## 2.18
 - New: **Reset Sound**, from the tray menu. Loop one short audio clip of your own choosing (for a
   break between tasks, say). This is a real audio file rather than a generated sound, so you supply

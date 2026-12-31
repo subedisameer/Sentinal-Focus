@@ -30,39 +30,57 @@ def test_food_log_drops_junk_rather_than_crashing():
     assert len(doc["foodLog"]) == 1
     assert doc["foodLog"][0]["mood"] == "" and doc["foodLog"][0]["gut"] == ""
 
-NEW_IDS = {"gamma_binaural", "alpha_iso", "theta_iso", "schumann_iso", "eightd"}
+def test_sound_ids_match_the_js_sound_list():
+    # SOUND_IDS (Python) and SOUNDS (JS) drifting apart silently is exactly the kind of bug this
+    # repo already hit once (the 2.17 release-pipeline incidents were a different kind of silent
+    # mismatch, but the lesson -- verify two files that must agree actually agree -- is the same
+    # one that applies here): parse the real SOUNDS array out of focus_audio.js and require exact
+    # equality, not just a loose subset check.
+    #
+    # Works against either the readable source (master tree) or a minified build (public repo):
+    # object property keys like `id:` and string values like "none" survive minification even
+    # though variable/function names get mangled, so this doesn't depend on any particular
+    # minifier output. SOUNDS always comes first in the file and ALARMS' first entry is always
+    # {id:"none", ...}, so every id up to that first "none" belongs to SOUNDS.
+    import re
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "sentinel", "web", "focus_audio.js"), encoding="utf-8").read()
+    all_ids = re.findall(r'id:\s*"(\w+)"', js)
+    assert all_ids, "could not find any sound/alarm ids in focus_audio.js -- parsing broke"
+    assert "none" in all_ids, "expected the alarms list (starting with \"none\") after SOUNDS"
+    js_ids = all_ids[:all_ids.index("none")]
+    assert js_ids == SOUND_IDS
 
 
-def test_new_frequency_tracks_are_recognised():
-    assert NEW_IDS <= set(SOUND_IDS)
-    s = sanitize_settings({"focusSound": "gamma_binaural", "mixOn": ["alpha_iso", "eightd", "not-a-real-id"],
-                            "mix": {"theta_iso": 80, "schumann_iso": 999, "bogus": 50}}, set())
-    assert s["focusSound"] == "gamma_binaural"
-    assert s["mixOn"] == ["alpha_iso", "eightd"]
-    assert s["mix"] == {"theta_iso": 80, "schumann_iso": 100}
+def test_new_sound_ids_are_recognised():
+    s = sanitize_settings({"focusSound": "waterfall", "mixOn": ["lofi", "crickets", "not-a-real-id"],
+                            "mix": {"lofi": 80, "waterfall": 999, "bogus": 50}}, set())
+    assert s["focusSound"] == "waterfall"
+    assert s["mixOn"] == ["lofi", "crickets"]
+    assert s["mix"] == {"lofi": 80, "waterfall": 100}
 
 
 def test_full_document_round_trip_keeps_new_ids():
-    doc = sanitize_focus({"settings": {"mixOn": ["gamma_binaural"], "mix": {"gamma_binaural": 60}}}, set())
+    doc = sanitize_focus({"settings": {"mixOn": ["lofi"], "mix": {"lofi": 60}}}, set())
     again = sanitize_focus(doc, set())
     assert again == doc
-    assert doc["settings"]["mixOn"] == ["gamma_binaural"]
+    assert doc["settings"]["mixOn"] == ["lofi"]
 
 
-def test_long_break_sound_defaults_to_a_calming_frequency_and_is_sanitized():
-    # On by default (alpha_iso, "Alpha Calm") since this is meant to just work, not be one more
-    # setting someone has to go find and turn on first.
+def test_long_break_sound_defaults_to_rain_and_is_sanitized():
+    # On by default (Rain) since this is meant to just work, not be one more setting someone has
+    # to go find and turn on first.
     defaults = sanitize_settings({}, set())
-    assert defaults["longBreakSound"] == "alpha_iso"
+    assert defaults["longBreakSound"] == "rain"
     assert 0 <= defaults["longBreakSoundVolume"] <= 100
 
-    s = sanitize_settings({"longBreakSound": "theta_iso", "longBreakSoundVolume": 999}, set())
-    assert s["longBreakSound"] == "theta_iso"
+    s = sanitize_settings({"longBreakSound": "waterfall", "longBreakSoundVolume": 999}, set())
+    assert s["longBreakSound"] == "waterfall"
     assert s["longBreakSoundVolume"] == 100
 
     # An unrecognised or missing id falls back to the default rather than silently breaking.
     s = sanitize_settings({"longBreakSound": "not-a-real-id"}, set())
-    assert s["longBreakSound"] == "alpha_iso"
+    assert s["longBreakSound"] == "rain"
     s = sanitize_settings({"longBreakSound": "none"}, set())
     assert s["longBreakSound"] == "none"  # explicitly turning it off is respected
 

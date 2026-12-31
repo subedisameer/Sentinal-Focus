@@ -37,11 +37,10 @@ RESET_SOUND_MIME_EXT = {
 # under the same name.
 BACKUP_SCHEMA = "sentinel-focus-backup"
 BACKUP_FILENAME = f"{APP_NAME} Task Backup.json"
-# Keep in step with SOUNDS in web/focus_audio.js (a test checks this).
+# Keep in step with SOUNDS in web/focus_audio.js -- a test parses that file and checks this for real.
 SOUND_IDS = [
-    "white", "pink", "brown", "rain", "storm", "wind", "windcrickets", "crickets", "ocean", "stream", "bonfire", "frogs",
-    "cafe", "library", "classroom", "wilderness", "birds", "fan", "typing", "tictac", "countdown", "metronome",
-    "gamma_binaural", "alpha_iso", "theta_iso", "schumann_iso", "eightd",
+    "white", "pink", "brown", "rain", "waterfall", "crickets", "ocean", "stream", "birds", "cafe", "fan",
+    "typing", "lofi", "tictac", "countdown", "metronome",
 ]
 ALARMS = ["none", "bell", "chime", "beep", "digital", "dingdong", "marimba"]
 BUILTIN_BACKGROUNDS = ["fern", "shore", "forest", "nightlake", "cream", "white", "dunes", "mist", "snow", "sand", "city", "ocean"]
@@ -134,7 +133,7 @@ def default_settings() -> dict[str, Any]:
         "pomodoro": 25, "short": 5, "long": 15, "longAfter": 4,
         "autoPomo": True, "autoBreak": True, "disableBreak": False,
         "alarm": "bell", "alarmVolume": 70, "focusSound": "none", "focusSoundVolume": 60,
-        "longBreakSound": "alpha_iso", "longBreakSoundVolume": 55,
+        "longBreakSound": "rain", "longBreakSoundVolume": 55,
         "completionSound": True, "addOnTop": True,
         "ranking": True, "forest": True,
         "smartLists": {k: k in ("tomorrow", "week", "planned", "events", "completed") for k in SMART_LISTS},

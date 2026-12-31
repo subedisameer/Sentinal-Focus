@@ -30,10 +30,9 @@ what it does before you trust it with your traffic.
 - **Focus To-Do** — a full productivity workspace, built in, no account:
   - Tasks with projects, folders, priorities, due dates, subtasks and repeats, plus smart lists (Today, This Week, Overdue...)
   - A Pomodoro and stopwatch timer, a bottom-of-screen widget, and a distraction-free full-screen focus mode
-  - **22 generated ambient sounds** (rain, wind, cafe, library, bonfire, forest...) that mix together freely, plus **6 alarm sounds** —
-    all synthesised live, not audio files, so there's nothing to download and nothing anyone's copyright to worry about
-  - **Focus frequencies:** a binaural 40Hz "gamma" tone (needs headphones), isochronic alpha/theta/Schumann-resonance tones that
-    work on any speaker, and a rotating "8D audio" effect — generated tones, not a copy of any song
+  - **16 generated ambient sounds** (rain, waterfall, ocean, crickets, cafe, a lo-fi study loop...) that mix together freely, plus
+    **6 alarm sounds** — all synthesised live, not audio files, so there's nothing to download and nothing anyone's copyright to
+    worry about. Kept deliberately short: a few natural-sounding, well-made options rather than a long menu of near-duplicates.
   - A day timeline for events, a growing forest tied to your focus time, achievements, a personal focus-time ranking, a Report
     page with charts, and 12 generated backgrounds plus your own uploaded pictures
 - **Reset Sound** (tray menu) — loop one short audio clip of your own choosing, e.g. for a quick break between tasks. Unlike the
@@ -86,7 +85,6 @@ Check any browser at any time: System page, **Check a browser**.
 - If the app is killed abnormally the Windows proxy setting can stay on and pages stop loading: run **Repair network settings**
   from the tray, or `repair.bat`.
 - Apps that pin certificates are not decrypted (they tunnel through untouched).
-- The binaural 40Hz track only works with headphones; through speakers the two tones just mix together.
 
 ## Privacy and security
 
